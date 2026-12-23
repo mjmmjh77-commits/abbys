@@ -1,3 +1,4 @@
+import { freshShip, parseShip, settleShip, type ShipSave } from './ship-model.ts';
 export const LEGACY_KEY = 'abyss-fishing-v1';
 export const KEY = 'abyss-fishing-v2';
 import {
@@ -62,6 +63,7 @@ export interface Save {
   marketDay: string;
   marketBought: number[];
   rodFish: number;
+  ship: ShipSave;
 }
 export const fresh = (): Save => ({
   version: 2,
@@ -107,6 +109,7 @@ export const fresh = (): Save => ({
   marketDay: '',
   marketBought: Array(species.length).fill(0),
   rodFish: -1,
+  ship: freshShip(),
 });
 /** Validate a complete snapshot before replacing any existing save. Older optional fields use defaults. */
 export function parseSave(text: string | null): Save {
@@ -135,7 +138,7 @@ export function parseSave(text: string | null): Save {
     'layer',
   ];
   for (const [key, initial] of Object.entries(base)) {
-    if (key === 'version' || (legacy && extra.includes(key))) continue;
+    if (key === 'version' || key === 'ship' || (legacy && extra.includes(key))) continue;
     const value = x[key];
     if (value === undefined && ['trailCompleted', 'coralSurveyBonus', 'currentSurveyBonus'].includes(key)) continue;
     if (
@@ -196,6 +199,7 @@ export function parseSave(text: string | null): Save {
     base.tradable.some((n, i) => n > fishCards(base, i))
   )
     return invalid();
+  if (x.ship !== undefined) base.ship = parseShip(x.ship, base);
   return base;
 }
 type StoragePort = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -296,6 +300,7 @@ export function enhanceFish(s: Save, id: number, materials: number[], rng = Math
     s.tradable[materialId] -= tradedMaterials;
     s.fishSpent[materialId] += count;
   }
+  settleShip(s);
   const success = rng() < chance;
   let detached = false;
   if (success) {

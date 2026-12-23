@@ -29,3 +29,18 @@ export function gearArt(kind:'rod'|'net',level:number):HTMLCanvasElement {
  else{for(let i=0;i<24;i++){g.fillStyle=i<10?'#795338':color;g.fillRect(9+i,39-i,3,3);}g.strokeStyle=color;g.lineWidth=2;g.strokeRect(19,7,21,20);g.lineWidth=1;for(let i=0;i<5;i++){g.beginPath();g.moveTo(20+i*5,8);g.lineTo(20+i*5,26);g.stroke();g.beginPath();g.moveTo(20,8+i*4);g.lineTo(39,8+i*4);g.stroke();}}
  if(level>0){g.fillStyle='#f3df9e';for(let i=0;i<level;i++)g.fillRect(3+i*4,43,2,2);}return c;
 }
+
+// Trace the original sprite alpha. Transparent deck gaps remain transparent to pointer hits.
+export function pixelOutline(source: HTMLCanvasElement): HTMLCanvasElement {
+ const outline = document.createElement('canvas');
+ outline.width = source.width;
+ outline.height = source.height;
+ const ctx = outline.getContext('2d')!;
+ for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) ctx.drawImage(source, dx, dy);
+ ctx.globalCompositeOperation = 'source-in';
+ ctx.fillStyle = '#ffe49b';
+ ctx.fillRect(0, 0, outline.width, outline.height);
+ ctx.globalCompositeOperation = 'destination-out';
+ ctx.drawImage(source, 0, 0);
+ return outline;
+}
