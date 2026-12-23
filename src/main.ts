@@ -3,9 +3,11 @@ import './style.css';
 import './fidelity.css';
 import { Ocean } from './scene';
 import { ShipCabin } from './ship';
-import { GOLD_UNITS, settleShip, shipBalance, tankCapacity } from './ship-model.ts';
+import { GOLD_UNITS, settleShip, shipBalance, shipIncome, tankCapacity } from './ship-model.ts';
 import { kelpDash, rhythmBeat, rhythmRules } from './fight';
-import { fishArt, gearArt } from './art';
+import './deck.css';
+import { icon, chartArt } from './icons';
+import { boatArt, fishArt, gearArt } from './art';
 import { SeaAudio, bossArt } from './effects';
 import {
   KEY,
@@ -106,7 +108,7 @@ document.querySelector('.below-ocean')!.insertAdjacentHTML('beforebegin', `
     </div>
     <output id="cast-readout" aria-live="off"></output>
   </div>`);
-$('cast').insertAdjacentHTML('beforebegin', '<button class="cast-btn" id="cast-aim" type="button" hidden>겨눈 곳에 던지기</button>');
+$('cast').insertAdjacentHTML('beforebegin', '<button class="cast-btn" id="cast-aim" type="button" hidden>미끼 던지기</button>');
 $('net').insertAdjacentHTML('beforebegin', '<button id="bait-cancel" type="button" hidden>미끼 회수</button>');
 const castHelp = document.querySelector<HTMLElement>('.below-ocean p')!;
 const sceneHint = document.querySelector<HTMLElement>('.scene-hint')!;
@@ -135,7 +137,7 @@ const ocean = new Ocean();
 ocean.layer = state.layer;
 ocean.sea = state.sea;
 new Phaser.Game({
-  type: Phaser.AUTO,
+  type: Phaser.CANVAS,
   parent: 'game',
   width: 960,
   height: 600,
@@ -171,14 +173,14 @@ const chartPoints = [
   { sea: 1, id: 'aim-deep-current', point: CURRENT_CAST.deep },
 ];
 const game = $('game');
-const viewport = game.parentElement!;
+const viewport = document.createElement('div');
 const boardButton = document.createElement('button');
 boardButton.type = 'button';
 boardButton.className = 'ship-board';
 boardButton.innerHTML = '<span class="ship-board-label"><span class="ship-board-gold" hidden></span><span><kbd>[E]</kbd> 선박 내부</span></span>';
 boardButton.onclick = () => enterShip();
 const boardGold = boardButton.querySelector<HTMLElement>('.ship-board-gold')!;
-viewport.append(boardButton);
+
 const cabin = new ShipCabin({
   state: () => state,
   commit: commitShip,
@@ -187,7 +189,7 @@ const cabin = new ShipCabin({
   notice: toast,
   wallet: $('gold'),
 });
-viewport.append(cabin.root);
+
 ocean.canBoard = canBoard;
 ocean.onBoat = enterShip;
 let shipTransition = false;
@@ -284,6 +286,9 @@ function canBoard() {
 
 function updateShip() {
   const gold = Math.floor(shipBalance(state) / GOLD_UNITS);
+  const income = shipIncome(state) * 1000 / GOLD_UNITS;
+  incomeLabel.hidden = !income;
+  incomeLabel.textContent = '+' + income.toLocaleString('ko-KR',{maximumFractionDigits:3}) + ' G/s';
   ocean.chestGold = gold;
   boardGold.textContent = `${fmt(gold)} G`;
   boardGold.hidden = gold === 0;
@@ -376,7 +381,7 @@ function refreshTrail() {
   const panel = $('trail-panel');
   const coral = coralFishing(), slot = $('coral-specimen');
   slot.hidden = !coral;
-  if (coral && panel.parentElement !== slot) slot.append(panel);
+  if (coral && !modal.contains(panel) && panel.parentElement !== slot) slot.append(panel);
   if (!coral && panel.parentElement === slot) oceanCard.after(panel);
   panel.hidden = !!expeditionRun;
   if (expeditionRun) return;
@@ -442,13 +447,13 @@ function refreshCast() {
     button.disabled = busy;
   }
   $<HTMLButtonElement>('cast-aim').disabled = busy || !ocean.bg;
-  $('cast').textContent = chart ? '바로 낚기' : '⌁ 낚싯줄 던지기';
+
   castHelp.textContent = chart ? '← → 포인트 선택 · Enter 던지기 · Space 바로 낚기' : '클릭 / 터치로 낚시 · SPACE로 시작';
   game.tabIndex = chart ? 0 : -1;
   game.setAttribute('aria-label', chart ? `${seas[state.sea].name} 낚시 지도. 방향키로 포인트 선택, Enter로 던지기` : '물고기를 클릭해 낚시하는 바다');
   ocean.setCastingState(chart, state.line[state.sea], trace, state.trailCompleted[0]);
   if (chart && currentAim?.sea === state.sea) showAim(currentAim);
-  sceneHint.textContent = mapHint();
+  sceneHint.textContent = mapHint();sceneHint.classList.remove('hovered');
 }
 function refresh() {
   refreshTrail();
@@ -540,7 +545,7 @@ function refresh() {
       busy || !!expeditionRun || state[k] === 4 || state.gold < upgradePrice(state, k);
   }
   $('rod-effect').textContent = `추적 폭 +${(state.rod * 2.3).toFixed(1)}%p`;
-  $('boat-effect').textContent = `그물 ${netCount(state)}마리 · 쿨다운 ${netCooldown(state)}초 · 수족관 최대 ${tankCapacity(state)}개`;
+  $('boat-effect').textContent = `그물 ${netCount(state)}마리 · 쿨다운 ${netCooldown(state)}초`;
   const linked = state.rodFish >= 0 ? species[state.rodFish] : null,
     linkedLevel = linked ? state.fishLevel[linked.id] : 0;
   $('rod-fish-name').textContent = linked ? `${linked.name} 미페 · +${linkedLevel}` : '결합된 미페 없음';
@@ -548,7 +553,7 @@ function refresh() {
     ? `포획 구역 +${(linkedLevel * 1.2).toFixed(1)}% · 타이밍 +${linkedLevel * 2.5}% · 골드 +${linkedLevel * 4}% · 라운드 -${Math.min(2, Math.floor(linkedLevel / 4))}`
     : '미페를 결합하면 낚시 능력과 포획 골드가 올라갑니다.';
   $('rod-fish-icon').replaceChildren(
-    ...(linked ? [fishArt(linked.shape, linked.hue)] : [document.createTextNode('🐟')]),
+    ...(linked ? [fishArt(linked.shape, linked.hue)] : [icon('fish-forge')]),
   );
   $('rod-fish-icon').classList.toggle('has-fish', !!linked);
   $('nav-description').textContent =
@@ -667,6 +672,7 @@ function refresh() {
     el.append(text);
     $('recent').append(el);
   });
+  updateDeck();
 }
 function setBusy(value: boolean) {
   busy = value;
@@ -691,7 +697,7 @@ let fightToken = 0;
 $('goal').onclick = () => {
   if (busy || expeditionRun) return;
   if (!state.bosses[state.sea] && !state.line[state.sea] && state.gold >= seas[state.sea].lineCost) {
-    $('line').scrollIntoView({ block: 'center' });
+    gear();$('line').scrollIntoView({ block: 'center' });
     $('line').focus();
     return;
   }
@@ -869,6 +875,7 @@ async function beginFish(
   combo = Date.now() - lastCatch < 45000 ? combo + 1 : 1;
   lastCatch = Date.now();
   const wasReady = bossReady(state);
+  const discovery=!state.counts[id]&&!state.fishBought[id];if(discovery)unseen.add(id);
   const { gain: baseGain, cm, surveyGain } = settleCatch(state, id, shiny, expeditionRun ? 'expedition' : 'manual'),
     bonus = comboBonus(baseGain, combo),
     inRun = !!expeditionRun && expeditionRun.sea === runSea,
@@ -889,6 +896,7 @@ async function beginFish(
   resetFight();
   setBusy(true);
   const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  catchCard(id,shiny,cm,gain,xp,discovery);
   ocean.reel(id, shiny, x, y, animate);
   if (animate) ocean.popup(gain, combo);
   toast(
@@ -1587,6 +1595,7 @@ async function beginBoss(expedition = false, practice = false) {
 }
 ocean.onFishHover = (id, shiny) => {
   if (busy) return;
+  sceneHint.classList.toggle('hovered',id!==null);
   if (id === null) {
     sceneHint.textContent = mapHint();
     return;
@@ -1628,6 +1637,7 @@ for (const { id, sea, point } of chartPoints) {
   $(id).onclick = () => {
     if (!chartFishing() || sea !== state.sea || busy || (id === 'aim-trail' && !coralTrailVisible(state))) return;
     ocean.aimAt(point);
+    if(currentAim)pan((480-currentAim.aim.x)*game.offsetWidth/960-shift);
     game.focus({ preventScroll: true });
   };
 }
@@ -1649,8 +1659,10 @@ $('net').onclick = () => {
   if (busy || expeditionRun || Date.now() < state.netReady) return;
   setBusy(true);
   state.netReady = Date.now() + netCooldown(state) * 1000;
+  const prior=state.counts.slice();
   const { ids, gain } = netHaul(state),
     xp = ids.length;
+  ids.forEach(id=>{if(!prior[id]&&!state.fishBought[id])unseen.add(id)});
   grantCaptainXp(state, xp);
   recent = [...new Set([...ids, ...recent])].slice(0, 4);
   save();
@@ -1726,7 +1738,10 @@ $('sound').onclick = () => {
 };
 const modal = $<HTMLDialogElement>('modal');
 $('close-modal').onclick = () => {
-  if (!forgeAnimating) modal.close();
+  if (!forgeAnimating) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) modal.close();
+    else modal.animate([{opacity:1},{opacity:0}],150).onfinish=()=>modal.close();
+  }
 };
 $('fish-forge').onclick = () => openFishForge();
 $('open-forge').onclick = () => openFishForge();
@@ -1749,7 +1764,9 @@ modal.addEventListener('click', (e) => {
   }
 });
 function openModal(title: string, desc: string) {
-  if (busy || modal.open || cabin.open) return false;
+  if (busy || modal.open || cabin.open || shipTransition) return false;
+  modal.scrollTop=0;$('modal-body').scrollTop=0;
+  document.querySelectorAll('#modal-body > [data-keep]').forEach(n=>shelf.append(n));
   $('modal-title').textContent = title;
   $('modal-desc').textContent = desc;
   $('modal-body').innerHTML = '';
@@ -1827,6 +1844,9 @@ function openFishForge() {
       $('forge-grid').append(card);
     });
     if (target) {
+      $('forge-target-art').style.border='3px solid '+colors[target.rank];
+      $('forge-target-art').style.boxShadow='0 0 '+state.fishLevel[targetId]*2+'px '+colors[target.rank];
+      panel('.forge-target').insertAdjacentHTML('beforeend','<div class="odds">+'+state.fishLevel[targetId]+' → +'+Math.min(11,state.fishLevel[targetId]+1)+'<br>실패 보정 +'+Math.min(60,state.fishFailures[targetId]*12)+'%</div>');
       $('forge-target-art').append(fishArt(target.shape, target.hue, state.shiny[targetId] > 0));
       $('forge-slots').innerHTML = Array.from({ length: 3 }, (_, i) => {
         const mat = selected[i];
@@ -1899,7 +1919,7 @@ function openFishForge() {
         $('modal-body').append(reveal);
         $('reveal-final').append(fishArt(target.shape, target.hue, state.shiny[targetId] > 0));
         reveal.querySelector<HTMLButtonElement>('.reveal-continue')!.onclick = () => reveal.remove();
-        sound(result.success ? 960 : 130);
+        burst(reveal,!result.success);sound(result.success ? 960 : 130);
       };
     }
     $('modal-body')
@@ -1999,6 +2019,7 @@ function openMarket() {
             toast('시세가 바뀌었어요. 새 가격을 확인해 주세요.');
             return;
           }
+          const novel=!state.counts[id]&&!state.fishBought[id];
           const result = buyFish(state, id, qty, checkedAt);
           if (!result) {
             toast('골드가 부족하거나 오늘 매물이 소진됐어요.');
@@ -2008,6 +2029,7 @@ function openMarket() {
           save();
           refresh();
           draw();
+          if(novel){unseen.add(id);$('book').classList.add('dot')}
           sound(650);
           toast(`${f.name} 미페 ${qty}장 매입 · -${fmt(result.cost)} G`);
         };
@@ -2283,11 +2305,12 @@ function openBook() {
     )
   )
     return;
-  let filter = -1;
+  let filter = -1, rarity=-1;
   const draw = () => {
     $('modal-body').innerHTML =
-      `<div class="tabs"><button data-sea="-1" class="${filter === -1 ? 'selected' : ''}">전체 해역</button>${seas.map((s, i) => `<button data-sea="${i}" class="${filter === i ? 'selected' : ''}">${s.name}</button>`).join('')}</div><div class="book-grid" id="book-grid"></div>`;
-    species
+      `<div class="tabs"><button data-sea="-1" class="${filter === -1 ? 'selected' : ''}">전체 해역</button>${seas.map((s, i) => `<button data-sea="${i}" class="${filter === i ? 'selected' : ''}">${s.name}</button>`).join('')}</div><div class="collection">발견 ${species.filter(f=>state.counts[f.id]||state.fishBought[f.id]).length}/50　황금 ${state.shiny.filter(Boolean).length}/50　<select id="rarity" aria-label="희귀도"><option value="-1">모든 등급</option>${ranks.map((r,i)=>`<option value="${i}">${r}</option>`).join("")}</select></div><div class="book-grid" id="book-grid"></div>`;
+    const select=$<HTMLSelectElement>('rarity');select.value=String(rarity);select.onchange=()=>{rarity=+select.value;draw()};
+    species.filter(f=>rarity<0||f.rank===rarity)
       .filter((f) => filter < 0 || f.sea === filter)
       .forEach((f) => {
         const seen = state.counts[f.id] > 0 || state.fishBought[f.id] > 0,
@@ -2317,6 +2340,13 @@ function openBook() {
           detail.append(stamp);
         }
         card.append(detail);
+        card.style.setProperty('--rank',colors[f.rank]);card.dataset.tier=String(f.rank);
+        if(unseen.has(f.id))card.classList.add('fresh');
+        if(seen){
+          card.tabIndex=0;card.setAttribute('role','button');
+          card.onclick=()=>{card.classList.toggle('inspect');card.classList.remove('fresh');unseen.delete(f.id);$('book').classList.toggle('dot',!!unseen.size)};
+          card.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();card.click()}};
+        }
         $('book-grid').append(card);
       });
     $('modal-body')
@@ -2344,7 +2374,7 @@ function openHelp() {
   )
     return;
   $('modal-body').innerHTML =
-    `<div class="help-content"><h3>01 / 낚싯줄 던지기</h3>햇살 산호해와 푸른 해류에서는 바다를 겨누면 점선과 예상 착수점이 보입니다. 푸른 해류에서는 거품이 흐르는 방향으로 미끼가 밀려납니다. 상류에서 던져 화살표 끝을 먹이터에 맞추세요. 물 위를 클릭해 미끼를 던지세요. 터치로 겨눈 뒤에는 ‘겨눈 곳에 던지기’를 누르세요. 방향키로 포인트를 고르고 Enter로 던질 수도 있어요. 보이는 물고기를 누르거나 ‘바로 낚기’ 또는 Space로 곧장 낚시할 수 있습니다. 표시된 조작으로 1~3라운드를 마치면 물고기의 크기와 판매금이 표시됩니다.<h3>02 / 더 깊은 바다로</h3>산호해의 200 m 줄은 깊은 해초밭 안쪽까지 닿습니다. 안쪽에서 세 마리를 직접 낚으면 해초 사이에 표본의 흔적이 나타납니다. 분홍해마는 선택 표본입니다. 기록한 뒤에도 해초밭 안쪽에서 가끔 다시 만날 수 있습니다. 산호해와 푸른 해류의 수동 낚시는 어종의 기본 라운드마다 1조사점씩 얻습니다. 세 번째 해역부터는 장비 공방에서 낚싯줄을 강화한 뒤 깊은 층을 선택하세요. 깊은 층 한 마리를 포함해 해역 조사를 마치고 보스를 이기면 다음 해역으로 출항할 수 있습니다. <h3>03 / 보스의 타이밍</h3>분홍해마와 산호의 수호자는 해초 쪽으로 몸을 돌린 뒤 한 번 돌진합니다. 잠시 놓쳐도 해초 쪽에서 다시 따라잡으세요. 보스의 노란 원이 초록색으로 바뀌면 클릭하세요. 파란 원은 표시된 시간 동안 누르세요. 네 번 실수하면 전투가 끝나지만 바로 재도전할 수 있습니다. 첫 처치 보상은 한 번만 지급됩니다.<h3>04 / 발견의 즐거움</h3>그물은 재사용 시간이 있는 스킬입니다. 장비 강화로 포획 수와 사용 빈도가 증가합니다. 각 해역의 서로 다른 어종 5종을 모으면 연구 보상을 받을 수 있습니다. 일반·고급·희귀·특급·영웅·전설·신화·고대·초월·심연 10등급을 수집하세요. 2.5% 확률의 황금 변종은 4배의 골드를 줍니다. 미페 카드는 희생 재료로 최대 +11까지 강화할 수 있습니다.<h3>05 / 내 기록 보관하기</h3>기록은 브라우저마다 따로 저장됩니다. 다른 브라우저로 옮기거나 백업할 때 아래 내보내기를 사용하세요. 가져오기는 현재 기록을 바꾸므로 기존 기록도 먼저 보관해 주세요.</div><div class="settings-actions">${__HAS_SOURCE_ZIP__ ? '<a href="/ABYSS-PC.zip" download>PC 프로젝트 ZIP 다운로드</a>' : ''}<button id="export">기록 내보내기 ↓</button><button id="import">기록 가져오기 ↑</button><input id="save-file" type="file" accept="application/json,.json"></div>`;
+    `<div class="help-content"><h3>01 / 낚싯줄 던지기</h3>햇살 산호해와 푸른 해류에서는 바다를 겨누면 점선과 예상 착수점이 보입니다. 푸른 해류에서는 거품이 흐르는 방향으로 미끼가 밀려납니다. 상류에서 던져 화살표 끝을 먹이터에 맞추세요. 물 위를 클릭해 미끼를 던지세요. 터치로 겨눈 뒤에는 ‘미끼 던지기’를 누르세요. 방향키로 포인트를 고르고 Enter로 던질 수도 있어요. 보이는 물고기를 누르거나 ‘낚시하기’ 또는 Space로 곧장 낚시할 수 있습니다. 표시된 조작으로 1~3라운드를 마치면 물고기의 크기와 판매금이 표시됩니다.<h3>02 / 더 깊은 바다로</h3>산호해의 200 m 줄은 깊은 해초밭 안쪽까지 닿습니다. 안쪽에서 세 마리를 직접 낚으면 해초 사이에 표본의 흔적이 나타납니다. 분홍해마는 선택 표본입니다. 기록한 뒤에도 해초밭 안쪽에서 가끔 다시 만날 수 있습니다. 산호해와 푸른 해류의 수동 낚시는 어종의 기본 라운드마다 1조사점씩 얻습니다. 세 번째 해역부터는 장비 공방에서 낚싯줄을 강화한 뒤 깊은 층을 선택하세요. 깊은 층 한 마리를 포함해 해역 조사를 마치고 보스를 이기면 다음 해역으로 출항할 수 있습니다. <h3>03 / 보스의 타이밍</h3>분홍해마와 산호의 수호자는 해초 쪽으로 몸을 돌린 뒤 한 번 돌진합니다. 잠시 놓쳐도 해초 쪽에서 다시 따라잡으세요. 보스의 노란 원이 초록색으로 바뀌면 클릭하세요. 파란 원은 표시된 시간 동안 누르세요. 네 번 실수하면 전투가 끝나지만 바로 재도전할 수 있습니다. 첫 처치 보상은 한 번만 지급됩니다.<h3>04 / 발견의 즐거움</h3>그물은 재사용 시간이 있는 스킬입니다. 장비 강화로 포획 수와 사용 빈도가 증가합니다. 각 해역의 서로 다른 어종 5종을 모으면 연구 보상을 받을 수 있습니다. 일반·고급·희귀·특급·영웅·전설·신화·고대·초월·심연 10등급을 수집하세요. 2.5% 확률의 황금 변종은 4배의 골드를 줍니다. 미페 카드는 희생 재료로 최대 +11까지 강화할 수 있습니다.<h3>05 / 내 기록 보관하기</h3>기록은 브라우저마다 따로 저장됩니다. 다른 브라우저로 옮기거나 백업할 때 아래 내보내기를 사용하세요. 가져오기는 현재 기록을 바꾸므로 기존 기록도 먼저 보관해 주세요.</div><div class="settings-actions">${__HAS_SOURCE_ZIP__ ? '<a href="/ABYSS-PC.zip" download>PC 프로젝트 ZIP 다운로드</a>' : ''}<button id="export">기록 내보내기 ↓</button><button id="import">기록 가져오기 ↑</button><input id="save-file" type="file" accept="application/json,.json"></div>`;
   $('export').onclick = () => {
     const snapshot = structuredClone(state);
     settleShip(snapshot);
@@ -2377,7 +2407,7 @@ function openHelp() {
       state = candidate;
       storageBlocked = false;
       recent = [];
-      lastBaitAim = null;
+      unseen.clear();lastBaitAim = null;
       combo = 0;
       expeditionRun = null;
       ocean.layer = state.layer;
@@ -2452,12 +2482,153 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => {
   updateShip();
   const remaining = Math.max(0, Math.ceil((state.netReady - Date.now()) / 1000));
-  $('net-label').textContent = remaining ? `${remaining}s` : '준비 완료';
+  $('net').classList.toggle('ready',!remaining&&!busy);
+  $('net').style.setProperty('--cd',(remaining/netCooldown(state)*360)+'deg');
+  $('net-label').textContent = remaining ? `${remaining}s` : '그물';
   ($('net') as HTMLButtonElement).disabled = busy || !!expeditionRun || remaining > 0;
 }, 200);
 document.querySelector('.ocean-head')!.after(document.querySelector('.depth-tools')!);
 document.querySelector('.topbar')!.after($('save-status'));
 $('save-status').classList.add('save-indicator');
+const shelf=document.createElement('div');
+shelf.hidden=true;document.body.append(shelf);
+const deck=viewport;
+deck.id='deck';
+document.body.append(deck);
+deck.innerHTML=`
+<div id="capt"><div><b>선장 Lv. <span id="lvl"></span></b><div class="bar"><i></i></div><small id="xp"></small></div></div>
+<div id="area"><button id="mapBtn"></button></div>
+<div id="tools"><div id="cash"></div><button id="settings" aria-label="환경설정"></button></div>
+<div id="left"></div><div id="rail"></div><button id="toggle" aria-label="메뉴">☰</button>
+<button id="survey"></button><div id="dock"><button id="pole"></button><button id="link"></button></div>
+<div id="points"></div><div id="plane"></div>`;
+const panel=(s:string)=>document.querySelector<HTMLElement>(s)!;
+const workshop=panel('.sidebar .panel'),mapPanel=panel('.sidebar .panel:last-child');
+$('plane').append(game);
+$('capt').prepend(icon('captain'));
+$('cash').append(icon('coin'),$('gold'));
+$('tools').insertBefore($('sound'),$('settings'));
+$('settings').append(icon('settings'));
+$('area').prepend($('prev'));$('area').append($('next'));
+$('prev').textContent='‹';$('next').textContent='›';
+$('prev').ariaLabel='이전 해역';$('next').ariaLabel='다음 해역';
+$('points').append($('cast-chart'),$('cast-aim'));
+$('dock').append($('cast'),$('net'),$('bait-cancel'));
+$('net').replaceChildren(gearArt('net',0),$('net-label'));
+$('net').ariaLabel='그물 내리기';
+const depth=document.createElement('button');depth.id='depth';$('dock').append(depth);
+deck.append(sceneHint,$('goal'),$('voyage'),$('minigame'));
+deck.insertAdjacentHTML('beforeend','<div id="pan"><button aria-label="왼쪽 바다">‹</button><button aria-label="오른쪽 바다">›</button></div>');
+let shift=0;
+function pan(delta:number){const limit=Math.max(0,(game.offsetWidth-innerWidth)/2);shift=Math.max(-limit,Math.min(limit,shift+delta));game.style.marginLeft=shift+'px';ocean.scale?.updateBounds()}
+window.addEventListener('resize',()=>pan(-shift));
+Array.from(document.getElementById('pan')!.children).forEach((b,i)=>b.addEventListener('click',()=>pan(innerWidth*(i?-.6:.6))));
+deck.append(boardButton, cabin.root);
+const incomeLabel = document.createElement('small');
+incomeLabel.id = 'income';
+$('cash').append(incomeLabel);
+const unseen=new Set<number>();
+function sheet(title:string, ...nodes:Element[]){
+ if(!openModal(title,''))return;
+ nodes.forEach(n=>n.setAttribute('data-keep',''));$('modal-body').append(...nodes);
+}
+const gear=()=>sheet('장비 공방',workshop);
+$('pole').onclick=gear;
+$('link').onclick=openFishForge;
+$('mapBtn').onclick=()=>sheet('항해 지도',mapPanel);
+$('survey').onclick=()=>sheet('해역 조사',missionPanel,$('trail-panel'),panel('.stats'),panel('.journal'));
+depth.onclick=()=>sheet('낚시 수심',quickDepth,$('sea-depth'),$('unlock'));
+$('settings').onclick=()=>sheet('환경설정', $('soundOption'),$('help'),$('save-status'));
+shelf.innerHTML='<button id="soundOption"></button><p id="unlock"></p>';
+$('soundOption').onclick=()=>$('sound').click();
+$('help').textContent='플레이 안내 · 저장 내보내기 / 가져오기';
+$('help').onclick=()=>{modal.close();openHelp()};
+$('toggle').onclick=()=>$('rail').classList.toggle('expanded');
+const actions:Record<string,()=>void>={shop:gear,quests:()=>sheet('오늘의 의뢰',$('progression')),study:()=>$('survey').click()};
+for(const [key,label,hint] of [['book','도감','발견한 물고기와 황금 변종'],['fish-forge','미페','카드 강화와 낚싯대 결합'],['market','어시장','카드 매매와 시세'],['shop','공방','낚싯줄과 어선 강화'],['expedition','원정','심해 항로 탐험'],['ranking','랭킹','선장 기록 비교'],['quests','의뢰','오늘의 포획 보상'],['study','연구','표본과 보스 진행도']]){
+ const b=$(key)??document.createElement('button');b.id=key;
+ if(actions[key])b.onclick=actions[key];
+ b.dataset.tip=hint;b.dataset.label=label;b.ariaLabel=label;
+ b.replaceChildren(icon(key));$(['quests','study'].includes(key)?'left':'rail').append(b);
+}
+$('app').hidden=true;
+$('modal-body').addEventListener('click',e=>{
+ if((e.target as Element).closest('[data-map],#shallow,#deep,#boss,#trail-cast,#open-forge,#open-log')) modal.close()
+},true);
+document.addEventListener('click',e=>{
+ const b=(e.target as Element).closest('button');
+ if(!b)return;
+ if(b.id!=='toggle')$('rail').classList.remove('expanded');
+ if(deck.contains(b)&&!cabin.root.contains(b)){sound(375);b.blur()}
+ if(b.closest('.depth-shop')||['rod-up','boat-up'].includes(b.id)){
+ burst(b);(b.closest('.gear-section')??b).animate([{translate:'0 -7px',filter:'brightness(1.8)'},{translate:'0 0',filter:'none'}],400)
+ }
+});
+function burst(el:Element,red=false){
+ const box=el.getBoundingClientRect();
+ for(let i=0;i<16;i++){
+ const dot=document.createElement('i');(modal.open?modal:document.body).append(dot);
+ dot.style.cssText='position:fixed;z-index:9999;pointer-events:none;width:5px;height:5px;background:'+(red?'#ff7474':'#ffd166')+';top:'+(box.y+box.height/2)+'px;left:'+(box.x+box.width/2)+'px';
+ dot.animate([{transform:'translate(0,0)'},{transform:'translate('+Math.cos(i*2)*78+'px,'+Math.sin(i*2)*68+'px)',opacity:0}],600).onfinish=()=>dot.remove()
+ }
+}
+let balance=state.gold, goldFrame=0;
+function updateDeck(){
+ const area=expeditionRun?.sea??state.sea,s=seas[area];
+ const before=$('lvl').textContent;
+ $('lvl').textContent=String(state.captainLevel);
+ if(before&&+before<state.captainLevel)burst($('capt'));
+ $('xp').textContent=$('xp-label').textContent;
+ panel('#capt i').style.width=$('xp-fill').style.width;
+ $('mapBtn').innerHTML='<small>AREA  0'+(area+1)+'</small>'+s.name+' ▾';
+ if($<HTMLButtonElement>('next').disabled&&area<4&&!busy)$('next').replaceChildren(icon('lock'));else $('next').textContent='›';
+ $('soundOption').textContent=$('sound').textContent;
+ $('sound').replaceChildren(icon('sound'));$('sound').classList.toggle('mute',!state.sound);
+ $('expedition').replaceChildren(icon('expedition'));
+ $('pole').replaceChildren(gearArt('rod',state.rod),'Lv.'+(state.rod+1));
+ const f=species[state.rodFish];
+ $('link').replaceChildren(f?fishArt(f.shape,f.hue):icon('fish-forge'),f?'+'+state.fishLevel[f.id]:'미페');
+ $('link').style.borderColor=f?colors[f.rank]:'';
+ $('cast').replaceChildren(icon('cast'),'낚시하기');$('cast').insertAdjacentHTML('beforeend','<kbd>SPACE</kbd>');
+ $('cast-aim').textContent='미끼 던지기';
+ depth.replaceChildren(icon('depth'),(state.layer==='deep'?s.end:s.boundary)+'m');
+ $('unlock').textContent=state.line[area]?'깊은 층 개방 완료':'공방에서 낚싯줄 강화 · '+s.lineCost+' G';
+ $('survey').innerHTML='해역 조사　'+$('boss-progress').textContent+'<div class="bar"><i style="width:'+$('boss-bar').style.width+'"></i></div>';
+ $('quests').classList.toggle('dot',!!document.querySelector('[data-quest]:enabled'));
+ $('study').classList.toggle('dot',!$<HTMLButtonElement>('research').disabled);
+ $('book').classList.toggle('dot',unseen.size>0);
+ $('boat-icon').replaceChildren(boatArt());
+ for(const key of ['line','reel'] as const){
+  const text=$(key).textContent;
+  $(key).replaceChildren(icon(key),'Lv.'+(state[key][area]?2:1)+' · '+text)
+ }
+ $('net').querySelector('canvas')?.replaceWith(gearArt('net',state.boat));
+ if(state.rod<4)$('rod-effect').append(' → +'+((state.rod+1)*2.3).toFixed(1)+'%p');
+ if(state.boat<4){const next={...state,boat:state.boat+1};$('boat-effect').append(' → '+netCount(next)+'마리 · '+netCooldown(next)+'초')}
+ $('boat-effect').append(' · 수족관 최대 '+tankCapacity(state)+'개');
+ document.querySelectorAll<HTMLElement>('[data-map]').forEach((b,i)=>{
+ const a=seas[i];b.prepend(chartArt(i));b.prepend(i===area?boatArt():icon(state.bosses[i]?'flag':canTravel(state,i)?'expedition':'lock'));
+ b.insertAdjacentHTML('beforeend','<small>'+(state.bosses[i]?'격파 · ':'')+'조사 '+Math.min(a.target,bossProgress(state,i))+'/'+a.target+' · 연구 '+Math.min(5,species.filter(f=>f.sea===i&&state.counts[f.id]).length)+'/5</small>');
+ });
+ if(balance!==state.gold){
+ cancelAnimationFrame(goldFrame);
+ const from=balance,to=balance=state.gold,start=performance.now();
+ if(to>from){sound(860);panel('#cash canvas').animate([{transform:'translateY(-8px)'},{transform:'none'}],400)}
+ function tick(t:number){const p=Math.min(1,Math.max(0,(t-start)/400));$('gold').textContent=fmt(Math.round(from+(to-from)*p));if(p<1)goldFrame=requestAnimationFrame(tick)}
+ tick(start)
+ }
+}
+function catchCard(id:number,shiny:boolean,cm:number,gain:number,xp:number,first:boolean){
+ const f=species[id], el=document.createElement('div');
+ el.className='loot '+(shiny||f.rank>=6?'rare':f.rank>=4?'hero':'');
+ el.style.borderColor=shiny?'#ffd166':colors[f.rank];
+ el.innerHTML='<div><small>'+(first?'NEW DISCOVERY · ':'')+(shiny?'황금 ': '')+ranks[f.rank]+'</small><br>'+f.name+' · '+cm+' cm<br>+'+fmt(gain)+' G　+'+xp+' XP</div>';
+ el.prepend(fishArt(f.shape,f.hue,shiny));document.body.append(el);
+ if(shiny||f.rank>=6)burst(el);
+ el.onclick=()=>el.remove();setTimeout(()=>el.remove(),shiny||f.rank>=6?1750:1200)
+}
+
+document.body.append(modal,$('toast'));
 ocean.onReady = refresh;
 refresh();
 if (storageBlocked) {

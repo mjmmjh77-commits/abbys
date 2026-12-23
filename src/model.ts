@@ -7,18 +7,7 @@ import {
 } from './catalog.ts';
 export { species, seas, CORAL_CAST, CURRENT_CAST, type Layer } from './catalog.ts';
 export const ranks = ['일반', '고급', '희귀', '특급', '영웅', '전설', '신화', '고대', '초월', '심연'];
-export const colors = [
-  '#a7cec6',
-  '#72d7ad',
-  '#69bce8',
-  '#7894ff',
-  '#bc9aea',
-  '#f5cf77',
-  '#ff9b67',
-  '#ff6f91',
-  '#ec7bf1',
-  '#f8e5a2',
-];
+export const colors = ['#b5c1c9', '#aff079', '#6daeff', '#45d6c8', '#cf91ff', '#ff994c', '#ff666d', '#ffd166', '#78ffef', '#ac75ff'];
 export interface Save {
   version: 2;
   layer: Layer;

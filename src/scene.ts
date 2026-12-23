@@ -151,7 +151,7 @@ export class Ocean extends Phaser.Scene {
  }
  drawBackground(){
   const g=this.bg;g.clear();const sea=this.sea;
-  const top=[0x4fabb9,0x145982,0x102c4a,0x1e2638,0x0b122b][sea],bottom=[0x0d435b,0x092d4b,0x09172f,0x11182b,0x050b1d][sea];
+  const top=[0x4fabb9,0x145982,0x503773,0x392639,0x0b122b][sea],bottom=[0x0d435b,0x092d4b,0x191435,0x180f1b,0x050b1d][sea];
   for(let y=0;y<600;y+=4){const a=Phaser.Display.Color.IntegerToColor(top),b=Phaser.Display.Color.IntegerToColor(bottom),c=Phaser.Display.Color.Interpolate.ColorWithColor(a,b,600,y);g.fillStyle(Phaser.Display.Color.GetColor(c.r,c.g,c.b));g.fillRect(0,y,960,4);}
   const polygon=(p:number[][],color:number,alpha=1)=>{g.fillStyle(color,alpha);g.fillPoints(p.map(a=>new Phaser.Math.Vector2(a[0],a[1])),true);};
   if(sea===0){
@@ -160,6 +160,33 @@ export class Ocean extends Phaser.Scene {
    polygon([[0,126],[0,94],[32,94],[32,76],[78,76],[78,62],[125,62],[125,89],[167,89],[167,113],[220,126]],0x487b78);
    polygon([[830,126],[855,109],[855,81],[884,81],[884,65],[912,65],[912,89],[960,89],[960,126]],0x4f8179);
    for(let i=0;i<6;i++){g.fillStyle(0x36746d);g.fillRect(22+i*24,75-(i%3)*9,5,38);g.fillRect(13+i*24,75-(i%3)*9,22,5);}
+   // Layered headlands, beacon and surface glints on the coral coast.
+   const block=(x:number,y:number,w:number,h:number,c:number,a=1)=>g.fillStyle(c,a).fillRect(x,y,w,h);
+   for(let i=0;i<26;i++){
+    const x=i*38,h=8+(i*11)%19;
+    block(x,126-h,39,h,0x508a9b,.25);
+    block(x+8,120-h,21,7,0x548995,.21);
+   }
+   for(const [x,y] of [[184,77],[605,64],[812,31]]){
+    for(const [dx,dy,w,h] of [[0,0,100,6],[14,-8,66,10],[27,-17,30,13],[55,-11,14,6],[109,2,17,4]])
+     block(x+dx,y+dy,w,h,0xffffe8,.85);
+   }
+   for(const [x,y] of [[258,108],[569,89],[592,102],[291,97]]){
+    block(x,y,6,2,0x346774);block(x+6,y+2,4,2,0x346774);block(x+10,y-1,6,3,0x346774);
+   }
+   block(864,43,16,47,0xffe8bd);block(864,58,16,11,0xd5573a);
+   block(862,41,20,5,0x264b60);block(865,31,14,10,0xffc14c);
+   block(861,28,22,4,0xa73e36);block(866,23,12,6,0xb84a38);
+   block(869,15,4,9,0x284555);block(869,74,5,10,0x335263);
+   for(let i=0;i<39;i++){
+    const x=i*23%154,y=96+(i*5)%25;
+    for(const side of [x,960-x]){
+     block(side,y,21,126-y,0x246566);
+     block(side,y,21,5,0x5d9969);block(side+3,y-4,13,5,0x89b866);
+    }
+   }
+   block(0,125,960,4,0xfff9ce);
+   for(let i=0;i<94;i++)block((i*97)%960,129+(i*17)%32,9+i%21,2,0xbbfff1,.22);
   }else{
    g.fillStyle(0x020d20,.25);g.fillRect(0,0,960,145);
    polygon([[0,0],[62,0],[88,78],[64,131],[95,238],[62,351],[80,515],[0,600]],sea===3?0x28283b:0x102339);

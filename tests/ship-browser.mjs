@@ -19,6 +19,7 @@ async function screenshot(page, name) {
 async function open(context) {
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
+  await page.route('https://fonts.googleapis.com/**', r=>r.abort());
   await page.goto(base);
   await page.locator('#game canvas').waitFor();
   await page.locator('.ship-board').waitFor();
@@ -79,6 +80,7 @@ try {
   await page.waitForFunction(n => JSON.parse(localStorage.getItem('abyss-fishing-v2')).gold > n, beforeClaim.gold);
   const paid = await saved(page);
   assert.ok(paid.ship.balance < 1000000);
+  await page.waitForFunction(n=>Number(document.getElementById('gold').textContent.replaceAll(',', ''))===n,paid.gold);
   assert.equal(Number((await page.locator('#gold').textContent()).replaceAll(',', '')), paid.gold);
   console.log('PASS 실제 낚시 성공, 배 호버, 키보드 진입, 배치 제한, 바깥 낚시, 배 클릭, 골드 수령');
 
@@ -87,7 +89,9 @@ try {
   await page.evaluate(({ key, paid }) => localStorage.setItem(key, JSON.stringify(paid)), { key, paid });
   await page.reload();
   await page.locator('.ship-board').waitFor();
+  await page.locator('#pole').click();
   await page.locator('#boat-up').click();
+  await page.locator('#close-modal').click();
   assert.equal((await saved(page)).boat, 1);
   assert.match(await page.locator('#boat-effect').textContent(), /쿨다운 15초/);
   await page.locator('.ship-board').click();
@@ -108,6 +112,7 @@ try {
 
   await page.locator('.ship-exit').click();
   await page.locator('.ship-board').waitFor();
+  await page.locator('#settings').click();
   await page.locator('#help').click();
   await page.keyboard.press('e');
   assert.equal(await page.locator('.ship-cabin').isHidden(), true);

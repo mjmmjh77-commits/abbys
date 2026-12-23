@@ -8,6 +8,7 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 1366, height: 850 } });
+  await page.route('https://**', route=>route.abort());
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('abyss-fishing-v2')));
@@ -40,6 +41,7 @@ try {
   sample.fishLevel[0] = 2;
   sample.questDay = new Date().toLocaleDateString('sv-SE');
   sample.questFish = 5;
+  await page.locator('#settings').click();
   await page.locator('#help').click();
   async function upload(body, accept) {
     if (accept !== undefined) page.once('dialog', (d) => (accept ? d.accept() : d.dismiss()));
@@ -55,6 +57,7 @@ try {
   assert.deepEqual(await read(), previous);
   await upload(JSON.stringify(sample), true);
   assert.equal((await read()).gold, sample.gold);
+  await page.locator('#settings').click();
   await page.locator('#help').click();
   const download = page.waitForEvent('download');
   await page.locator('#export').click();
@@ -64,8 +67,10 @@ try {
   await upload(record, true);
   assert.equal((await read()).gold, 10000);
   console.log('PASS 가져오기 거절·확인·검증·v1 이관·v2 내보내기와 재가져오기');
+  await page.locator('#quests').click();
   await page.locator('[data-quest="0"]').click();
   assert.equal((await read()).questClaimed[0], true);
+  await page.locator('#close-modal').click();
   await page.locator('#fish-forge').click();
   await page.getByRole('button', { name: '결합 해제' }).click();
   assert.equal((await read()).rodFish, -1);
