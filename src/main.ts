@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import './style.css';
 import './fidelity.css';
 import { Ocean } from './scene';
+import { ShipCabin } from './ship';
+import { GOLD_UNITS, settleShip, shipBalance, tankCapacity } from './ship-model.ts';
 import { kelpDash, rhythmBeat, rhythmRules } from './fight';
 import { fishArt, gearArt } from './art';
 import { SeaAudio, bossArt } from './effects';
@@ -69,6 +71,10 @@ try {
     state = fresh();
   }
 }
+function storedSnapshot() {
+  try { return localStorage.getItem(KEY); } catch { return null; }
+}
+let lastStored = storedSnapshot();
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const fmt = (n: number) => n.toLocaleString('ko-KR');
 document.querySelector('#app')!.innerHTML = `<main class="shell">
@@ -165,6 +171,27 @@ const chartPoints = [
   { sea: 1, id: 'aim-deep-current', point: CURRENT_CAST.deep },
 ];
 const game = $('game');
+const viewport = game.parentElement!;
+const boardButton = document.createElement('button');
+boardButton.type = 'button';
+boardButton.className = 'ship-board';
+boardButton.innerHTML = '<span class="ship-board-label"><span class="ship-board-gold" hidden></span><span><kbd>[E]</kbd> 선박 내부</span></span>';
+boardButton.onclick = () => enterShip();
+const boardGold = boardButton.querySelector<HTMLElement>('.ship-board-gold')!;
+viewport.append(boardButton);
+const cabin = new ShipCabin({
+  state: () => state,
+  commit: commitShip,
+  close: leaveShip,
+  sound,
+  notice: toast,
+  wallet: $('gold'),
+});
+viewport.append(cabin.root);
+ocean.canBoard = canBoard;
+ocean.onBoat = enterShip;
+let shipTransition = false;
+let deckScroll = 0;
 const seaAudio = new SeaAudio();
 let combo = 0,
   lastCatch = 0;
@@ -213,18 +240,105 @@ function toast(msg: string) {
   $('toast').classList.add('show');
   toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3600);
 }
-function save() {
+function save(candidate = state) {
   try {
     if (storageBlocked) {
       $('save-status').textContent = '저장 읽기 실패 · 원본 보존 중 · 안내에서 가져오기';
-      return;
+      return false;
     }
-    storeSave(localStorage, state);
+    if (localStorage.getItem(KEY) !== lastStored) {
+      $('save-status').textContent = '다른 탭에서 기록을 변경했습니다 · 새로고침 필요';
+      return false;
+    }
+    settleShip(candidate);
+    storeSave(localStorage, candidate);
+    lastStored = JSON.stringify(candidate);
     $('save-status').textContent = '● 자동 저장';
+    return true;
   } catch {
     $('save-status').textContent = '저장 실패 · 플레이 안내에서 기록 내보내기';
+    return false;
   }
 }
+
+async function commitShip(action: (draft: Save) => boolean) {
+  const commit = () => {
+    if (!cabin.open || shipTransition) return false;
+    const draft = structuredClone(state);
+    if (!action(draft)) return false;
+    if (!save(draft)) {
+      toast($('save-status').textContent ?? '선박 기록 저장 실패');
+      return false;
+    }
+    state = draft;
+    refresh();
+    return true;
+  };
+  return navigator.locks ? navigator.locks.request(KEY + '-ship', commit) : commit();
+}
+
+function canBoard() {
+  return !!ocean.boat && !shipTransition && !cabin.open && !busy && !expeditionRun && !modal.open &&
+    $('minigame').hidden && $('voyage').hidden;
+}
+
+function updateShip() {
+  const gold = Math.floor(shipBalance(state) / GOLD_UNITS);
+  ocean.chestGold = gold;
+  boardGold.textContent = `${fmt(gold)} G`;
+  boardGold.hidden = gold === 0;
+  boardButton.hidden = !canBoard();
+  cabin.tick();
+}
+
+function setShipMode(open: boolean) {
+  viewport.classList.toggle('in-ship', open);
+  const outside = [
+    ...Array.from(viewport.children).filter(el => el !== cabin.root && !el.classList.contains('ship-fade')),
+    ...Array.from(oceanCard.children).filter(el => el !== viewport),
+    ...Array.from(document.querySelectorAll('.sidebar, .exploration-panel, .progression-panel, #trail-panel, .journal, .topbar .nav-btn')),
+  ];
+  for (const el of outside) if (el instanceof HTMLElement) el.inert = open;
+  ocean.locked = open || busy || !!expeditionRun;
+}
+
+async function switchShip(open: boolean) {
+  if (shipTransition) return;
+  shipTransition = true;
+  if (open) deckScroll = window.scrollY;
+  ocean.locked = true;
+  const fade = document.createElement('div');
+  fade.className = 'ship-fade';
+  fade.setAttribute('aria-hidden', 'true');
+  viewport.append(fade);
+  const animate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (animate) await fade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, fill: 'forwards' }).finished;
+  setShipMode(open);
+  if (open) {
+    ocean.onFishHover(null);
+    cabin.show();
+    if (matchMedia('(max-width: 760px)').matches || viewport.getBoundingClientRect().top < 0)
+      viewport.scrollIntoView({ block: 'start', behavior: 'instant' });
+  } else {
+    cabin.hide();
+    game.focus({ preventScroll: true });
+    window.scrollTo({ top: deckScroll, behavior: 'instant' });
+  }
+  sound(open ? 375 : 330);
+  if (animate) await fade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards' }).finished;
+  fade.remove();
+  shipTransition = false;
+  updateShip();
+}
+
+function enterShip() {
+  if (canBoard()) void switchShip(true);
+}
+
+function leaveShip() {
+  if (cabin.open) void switchShip(false);
+}
+
 function awardXp(amount: number) {
   const levels = grantCaptainXp(state, amount);
   const bonus = levels ? levels * (80 + state.captainLevel * 20) : 0;
@@ -426,7 +540,7 @@ function refresh() {
       busy || !!expeditionRun || state[k] === 4 || state.gold < upgradePrice(state, k);
   }
   $('rod-effect').textContent = `추적 폭 +${(state.rod * 2.3).toFixed(1)}%p`;
-  $('boat-effect').textContent = `그물 ${netCount(state)}마리 · 쿨다운 ${netCooldown(state)}초`;
+  $('boat-effect').textContent = `그물 ${netCount(state)}마리 · 쿨다운 ${netCooldown(state)}초 · 수족관 최대 ${tankCapacity(state)}개`;
   const linked = state.rodFish >= 0 ? species[state.rodFish] : null,
     linkedLevel = linked ? state.fishLevel[linked.id] : 0;
   $('rod-fish-name').textContent = linked ? `${linked.name} 미페 · +${linkedLevel}` : '결합된 미페 없음';
@@ -452,10 +566,11 @@ function refresh() {
         : '깊은 층 1마리를 포함한 조사 완료 후 보스 격파';
   ($('cast') as HTMLButtonElement).disabled = busy || !!expeditionRun;
   ($('net') as HTMLButtonElement).disabled = busy || !!expeditionRun || Date.now() < state.netReady;
-  ocean.locked = busy || !!expeditionRun;
+  ocean.locked = busy || !!expeditionRun || cabin.open;
   refreshCast();
   ocean.setBoss(!expeditionRun && bossReady(state), state.bosses[state.sea]);
   ocean.setEquipment(state.rod, state.boat);
+  updateShip();
   $('boss').classList.toggle('cleared', !expeditionRun && state.bosses[state.sea]);
   $('expedition').textContent = expeditionRun
     ? `원정 ${expeditionRun.sea + 1}/${seas.length}`
@@ -1620,6 +1735,7 @@ modal.addEventListener('cancel', (e) => {
   if (forgeAnimating) e.preventDefault();
 });
 modal.addEventListener('close', () => {
+  updateShip();
   if (marketTimer) {
     clearInterval(marketTimer);
     marketTimer = null;
@@ -1633,11 +1749,12 @@ modal.addEventListener('click', (e) => {
   }
 });
 function openModal(title: string, desc: string) {
-  if (busy || modal.open) return false;
+  if (busy || modal.open || cabin.open) return false;
   $('modal-title').textContent = title;
   $('modal-desc').textContent = desc;
   $('modal-body').innerHTML = '';
   modal.showModal();
+  updateShip();
   return true;
 }
 function openFishForge() {
@@ -2229,8 +2346,10 @@ function openHelp() {
   $('modal-body').innerHTML =
     `<div class="help-content"><h3>01 / 낚싯줄 던지기</h3>햇살 산호해와 푸른 해류에서는 바다를 겨누면 점선과 예상 착수점이 보입니다. 푸른 해류에서는 거품이 흐르는 방향으로 미끼가 밀려납니다. 상류에서 던져 화살표 끝을 먹이터에 맞추세요. 물 위를 클릭해 미끼를 던지세요. 터치로 겨눈 뒤에는 ‘겨눈 곳에 던지기’를 누르세요. 방향키로 포인트를 고르고 Enter로 던질 수도 있어요. 보이는 물고기를 누르거나 ‘바로 낚기’ 또는 Space로 곧장 낚시할 수 있습니다. 표시된 조작으로 1~3라운드를 마치면 물고기의 크기와 판매금이 표시됩니다.<h3>02 / 더 깊은 바다로</h3>산호해의 200 m 줄은 깊은 해초밭 안쪽까지 닿습니다. 안쪽에서 세 마리를 직접 낚으면 해초 사이에 표본의 흔적이 나타납니다. 분홍해마는 선택 표본입니다. 기록한 뒤에도 해초밭 안쪽에서 가끔 다시 만날 수 있습니다. 산호해와 푸른 해류의 수동 낚시는 어종의 기본 라운드마다 1조사점씩 얻습니다. 세 번째 해역부터는 장비 공방에서 낚싯줄을 강화한 뒤 깊은 층을 선택하세요. 깊은 층 한 마리를 포함해 해역 조사를 마치고 보스를 이기면 다음 해역으로 출항할 수 있습니다. <h3>03 / 보스의 타이밍</h3>분홍해마와 산호의 수호자는 해초 쪽으로 몸을 돌린 뒤 한 번 돌진합니다. 잠시 놓쳐도 해초 쪽에서 다시 따라잡으세요. 보스의 노란 원이 초록색으로 바뀌면 클릭하세요. 파란 원은 표시된 시간 동안 누르세요. 네 번 실수하면 전투가 끝나지만 바로 재도전할 수 있습니다. 첫 처치 보상은 한 번만 지급됩니다.<h3>04 / 발견의 즐거움</h3>그물은 재사용 시간이 있는 스킬입니다. 장비 강화로 포획 수와 사용 빈도가 증가합니다. 각 해역의 서로 다른 어종 5종을 모으면 연구 보상을 받을 수 있습니다. 일반·고급·희귀·특급·영웅·전설·신화·고대·초월·심연 10등급을 수집하세요. 2.5% 확률의 황금 변종은 4배의 골드를 줍니다. 미페 카드는 희생 재료로 최대 +11까지 강화할 수 있습니다.<h3>05 / 내 기록 보관하기</h3>기록은 브라우저마다 따로 저장됩니다. 다른 브라우저로 옮기거나 백업할 때 아래 내보내기를 사용하세요. 가져오기는 현재 기록을 바꾸므로 기존 기록도 먼저 보관해 주세요.</div><div class="settings-actions">${__HAS_SOURCE_ZIP__ ? '<a href="/ABYSS-PC.zip" download>PC 프로젝트 ZIP 다운로드</a>' : ''}<button id="export">기록 내보내기 ↓</button><button id="import">기록 가져오기 ↑</button><input id="save-file" type="file" accept="application/json,.json"></div>`;
   $('export').onclick = () => {
+    const snapshot = structuredClone(state);
+    settleShip(snapshot);
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }),
+      new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' }),
     );
     const a = document.createElement('a');
     a.href = url;
@@ -2254,6 +2373,7 @@ function openHelp() {
     try {
       if (!confirm('가져온 기록으로 현재 진행 상황을 바꿀까요?')) return;
       storeSave(localStorage, candidate);
+      lastStored = JSON.stringify(candidate);
       state = candidate;
       storageBlocked = false;
       recent = [];
@@ -2272,7 +2392,21 @@ function openHelp() {
 }
 $('help').onclick = openHelp;
 window.addEventListener('keydown', (e) => {
-  if (modal.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (modal.open || shipTransition || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.code === 'KeyE') {
+    if (cabin.open) leaveShip();
+    else if (canBoard()) enterShip();
+    else return;
+    e.preventDefault();
+    return;
+  }
+  if (cabin.open) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      cabin.back();
+    }
+    return;
+  }
   if (e.key === 'Escape' && pendingBait) {
     e.preventDefault();
     retrieveBait();
@@ -2316,6 +2450,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 setInterval(() => {
+  updateShip();
   const remaining = Math.max(0, Math.ceil((state.netReady - Date.now()) / 1000));
   $('net-label').textContent = remaining ? `${remaining}s` : '준비 완료';
   ($('net') as HTMLButtonElement).disabled = busy || !!expeditionRun || remaining > 0;

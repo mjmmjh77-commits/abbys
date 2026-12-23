@@ -15,7 +15,8 @@
     "test:trail": "node --experimental-strip-types tests/trail-browser.mjs",
     "test:coral": "node --experimental-strip-types tests/coral-browser.mjs",
     "test:current": "node --experimental-strip-types tests/returning-waters-browser.mjs",
-    "test:rhythm": "node --experimental-strip-types tests/rhythm-browser.mjs"
+    "test:rhythm": "node --experimental-strip-types tests/rhythm-browser.mjs",
+    "test:ship": "node --experimental-strip-types tests/ship-browser.mjs"
   },
   "dependencies": {
     "firebase": "^13.4.0",

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import {fishArt, boatArt} from './art';
+import {fishArt, boatArt, pixelOutline} from './art';
 import {bossArt} from './effects';
 import {CORAL_CAST, CURRENT_CAST, planCoralCast, planCurrentCast, pickBaitFish, species, seas, pickFish, type CastPoint, type BaitCast} from './model';
 import {goldenChance, type Layer} from './catalog';
@@ -48,6 +48,12 @@ const waterline = CORAL_CAST.waterline;
 const travelSeconds = .48;
 export class Ocean extends Phaser.Scene {
  onReady:()=>void=()=>{};
+ onBoat:()=>void=()=>{};
+ canBoard:()=>boolean=()=>false;
+ chestGold=0;
+ private boatOutline!:Phaser.GameObjects.Image;
+ private boatSparks!:Phaser.GameObjects.Graphics;
+ private boatHover=false;
  layer: "deep"|"shallow"="shallow"; sea=0; locked=false; swimmers:Swimmer[]=[];
  onFishHover:(id:number|null,shiny?:boolean)=>void=()=>{};
  onFish:(id:number,shiny:boolean,x:number,y:number,layer?:Layer)=>void=()=>{};
@@ -87,6 +93,7 @@ export class Ocean extends Phaser.Scene {
    const art=boatArt(),g=art.getContext('2d')!;
    if(level>0){g.fillStyle=['','#668e88','#83aeb0','#9693bb','#e4c378'][level];g.fillRect(20,58,85,7);g.fillRect(30,20,47,4);for(let i=0;i<level;i++){g.fillStyle='#d9e5b6';g.fillRect(24+i*14,52,6,3);}if(level>1){g.fillStyle='#3f626e';g.fillRect(19,38,9,10);g.fillRect(18,32,11,5);}if(level>2){g.fillStyle='#c8d9cb';g.fillRect(52,9,3,12);g.fillRect(43,7,22,3);}if(level===4){g.fillStyle='#ebd89d';g.fillRect(67,13,4,7);g.fillRect(63,10,12,3);}}
    this.textures.addCanvas('boat'+level,art);
+   this.textures.addCanvas('boat-outline'+level,pixelOutline(art));
   }
   for(const f of species){this.textures.addCanvas('f'+f.id,fishArt(f.shape,f.hue));this.textures.addCanvas('s'+f.id,fishArt(f.shape,f.hue,true));}
   for(const f of kelpSchool){
@@ -95,7 +102,18 @@ export class Ocean extends Phaser.Scene {
    this.textures.addCanvas('shadow'+f.id,art);
   }
   for(let i=0;i<seas.length;i++)this.textures.addCanvas('boss'+i,bossArt(i));
-  this.boat=this.add.image(405,120,'boat0').setScale(1.5).setDepth(10);this.rod=this.add.graphics().setDepth(11);
+  this.boat=this.add.image(405,120,'boat0').setScale(1.5).setDepth(10);
+  this.boatOutline=this.add.image(405,120,'boat-outline0').setScale(1.5).setDepth(10);
+  this.boatSparks=this.add.graphics().setDepth(12);
+  this.rod=this.add.graphics().setDepth(11);
+  this.boat.setInteractive({pixelPerfect:true});
+  this.boat.on('pointerover',()=>{this.boatHover=true;});
+  this.boat.on('pointerout',()=>{this.boatHover=false;});
+  this.boat.on('pointerdown',(_pointer:Phaser.Input.Pointer,_x:number,_y:number,event:Phaser.Types.Input.EventData)=>{
+   event.stopPropagation();
+   if(this.canBoard())this.onBoat();
+  });
+  this.input.setTopOnly(true);
   this.bubbles=Array.from({length:45},(_,i)=>({x:(i*137)%960,y:(i*91)%600,r:1+i%3,s:6+i%7}));
   this.guide=this.add.graphics().setDepth(7);
   this.waterArt=this.add.graphics().setDepth(2);
@@ -119,7 +137,7 @@ export class Ocean extends Phaser.Scene {
   });
   this.setSea(this.sea);this.game.canvas.style.cursor='default';this.onReady();
  }
- setEquipment(rod:number,boat:number){this.rodLevel=rod;this.boatLevel=boat;if(this.boat)this.boat.setTexture('boat'+boat);}
+ setEquipment(rod:number,boat:number){this.rodLevel=rod;this.boatLevel=boat;if(this.boat){this.boat.setTexture('boat'+boat);this.boatOutline.setTexture('boat-outline'+boat);}}
  setSea(n:number){
   if(this.aimSea!==n && n<=1){
    this.aim=n===0?{...CORAL_CAST.kelp}:{...CURRENT_CAST.feeding};
@@ -538,6 +556,15 @@ export class Ocean extends Phaser.Scene {
  }
  update(time:number,delta:number){if(!this.bg)return;const dt=Math.min(delta,50)/1000,t=time/1000;
   this.boat.y=120+Math.sin(t*1.4)*3;this.boat.angle=Math.sin(t*.9)*.6;
+  const boardable=this.canBoard();
+  this.boatOutline.setPosition(this.boat.x,this.boat.y).setAngle(this.boat.angle)
+   .setAlpha(boardable?(this.boatHover?.96:.48):.25);
+  this.game.canvas.classList.toggle('boat-hover',boardable && this.boatHover);
+  this.boatSparks.clear();
+  if(this.chestGold>0 && boardable)for(let i=0;i<5;i++){
+   const x=334+i*34,y=this.boat.y+((i*17)%32)-24,alpha=Math.max(0,Math.sin(t*2.6+i));
+   this.boatSparks.fillStyle(0xffdc7a,alpha).fillRect(x-3,y,8,2).fillRect(x,y-3,2,8);
+  }
   this.rod.clear().lineStyle(2,[0x987447,0x77baab,0xa2cee0,0xc3a6e8,0xf4d68a][this.rodLevel]).lineBetween(475,this.boat.y-10,496,this.boat.y-42).lineBetween(496,this.boat.y-42,516,this.boat.y-44);
   this.decor.clear().lineStyle(1,0xa0cfbd,this.sea>1?.25:.18);
   if(!this.current)for(const b of this.bubbles){b.y-=b.s*dt;if(b.y<155)b.y=590;this.decor.strokeCircle(b.x+Math.sin(t+b.x)*4,b.y,b.r);}
